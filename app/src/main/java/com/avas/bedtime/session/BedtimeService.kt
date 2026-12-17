@@ -28,6 +28,7 @@ import com.avas.bedtime.detect.StirDetector
 import com.avas.bedtime.detect.StirSource
 import com.avas.bedtime.player.PlaylistPlayer
 import com.avas.bedtime.player.PlaylistProgress
+import com.avas.bedtime.player.UnreachableAnnouncer
 import com.avas.bedtime.plex.PlexApi
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,8 @@ data class BedtimeSessionState(
     val endsAtElapsedRealtime: Long = 0L,
     /** When tonight began (earlier if a paused night was resumed). */
     val nightStartedAtElapsedRealtime: Long = 0L,
+    /** True while the quiet local tone is standing in for Plex. */
+    val offlineFallback: Boolean = false,
     val lastStirSource: String? = null,
     val statusMessage: String = "Idle"
 )
@@ -90,6 +93,9 @@ class BedtimeService : Service() {
     private var lifecycleGeneration = 0
     /** Bumped when playback ownership changes so a late load cannot resume after STOP. */
     private var playGeneration = 0
+    private var plexRetryJob: Job? = null
+    private var lastAnnounceElapsed = 0L
+    private val announcer by lazy { UnreachableAnnouncer(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -101,6 +107,7 @@ class BedtimeService : Service() {
         player.onTrackChanged = {
             stirDetector?.ignoreAudioChange()
         }
+        player.onOfflineFallback = { onPlexUnreachable() }
         player.onPlaybackError = { code ->
             scope.launch {
                 if (_state.value.active) {
@@ -223,6 +230,37 @@ class BedtimeService : Service() {
             }
             if (!isActive || loadGen != playGeneration) return@launch
             beginMonitoring(settings)
+            if (player.isLocalDemo) stirDetector?.ignoreAudioChange(20_000L)
+        }
+    }
+
+    /** Spoken warning, then a quiet tone, then a Plex retry every few minutes. */
+    private fun onPlexUnreachable() {
+        if (!_state.value.active) return
+        _state.value = _state.value.copy(
+            offlineFallback = true,
+            statusMessage = "Can't reach the Plex server"
+        )
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAnnounceElapsed >= ANNOUNCE_GAP_MS) {
+            lastAnnounceElapsed = now
+            stirDetector?.ignoreAudioChange(20_000L)
+            announcer.speak(UnreachableAnnouncer.message(this, latestSettings.childName)) { }
+        }
+        if (plexRetryJob?.isActive == true) return
+        val gen = playGeneration
+        plexRetryJob = scope.launch {
+            while (isActive && gen == playGeneration && _state.value.active && player.isLocalDemo) {
+                delay(PLEX_RETRY_MS)
+                if (gen != playGeneration || !_state.value.active || !player.isLocalDemo) return@launch
+                if (startPlayback(latestSettings, gen)) {
+                    _state.value = _state.value.copy(
+                        offlineFallback = false,
+                        statusMessage = "Playing"
+                    )
+                    return@launch
+                }
+            }
         }
     }
 
@@ -399,6 +437,7 @@ class BedtimeService : Service() {
                 val status = when {
                     remaining == 0L -> "Good morning"
                     now < startingOverUntil -> "Starting over"
+                    previous.offlineFallback -> "Can't reach the Plex server"
                     else -> {
                         startingOverUntil = 0L
                         "Playing"
@@ -414,6 +453,8 @@ class BedtimeService : Service() {
                     remaining == 0L -> "Timer finished"
                     status == "Starting over" ->
                         "Starting over · ${formatRemaining(remaining)} left"
+                    previous.offlineFallback ->
+                        "Can't reach Plex · ${formatRemaining(remaining)} left"
                     else -> "Bedtime · ${formatRemaining(remaining)} left"
                 }
                 if (notifContent != lastNotificationContent) {
@@ -493,6 +534,8 @@ class BedtimeService : Service() {
         playGeneration++
         loadJob?.cancel()
         loadJob = null
+        plexRetryJob?.cancel()
+        plexRetryJob = null
         timerJob?.cancel()
         timerJob = null
         stirDetector?.stop()
@@ -704,7 +747,9 @@ class BedtimeService : Service() {
 
     override fun onDestroy() {
         loadJob?.cancel()
+        plexRetryJob?.cancel()
         timerJob?.cancel()
+        announcer.shutdown()
         shutdownJob?.cancel()
         stirDetector?.stop()
         releaseWifiLock()
@@ -724,6 +769,8 @@ class BedtimeService : Service() {
         const val ACTION_STOP_ARM = "com.avas.bedtime.STOP_ARM"
         const val EXTRA_STOP_SOURCE = "stop_source"
         private const val STOP_CONFIRM_WINDOW_MS = 4_000L
+        private const val ANNOUNCE_GAP_MS = 15 * 60_000L
+        private const val PLEX_RETRY_MS = 3 * 60_000L
         private const val NOTIFICATION_ID = 42
         @Volatile
         var instance: BedtimeService? = null

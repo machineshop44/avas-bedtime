@@ -468,6 +468,7 @@ fun KidHomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val startingOver = session.active && session.statusMessage == "Starting over"
+                val offline = session.active && session.offlineFallback && !startingOver
                 // Fades in once whenever the icon changes; never loops.
                 val statusIconAlpha = remember(startingOver) { Animatable(0f) }
                 LaunchedEffect(startingOver) { statusIconAlpha.animateTo(1f, tween(600)) }
@@ -483,6 +484,7 @@ fun KidHomeScreen(
                     text = when {
                         startingOver ->
                             "Heard a stir — starting over"
+                        offline -> "Can't reach the music"
                         session.active -> "Sleepy music is on"
                         !ready -> "Grown-ups: tap the gear to pick music"
                         else -> settings.playlistTitle.ifBlank { "Ready for bed" }

@@ -63,6 +63,11 @@ class PlaylistPlayer(
 
     var onTrackChanged: (() -> Unit)? = null
     var onPlaybackError: ((String) -> Unit)? = null
+    /** Fires once each time playback drops from Plex onto the local tone. */
+    var onOfflineFallback: (() -> Unit)? = null
+
+    val isLocalDemo: Boolean
+        get() = usingLocalDemo
 
     val isPlaying: Boolean
         get() = player.isPlaying
@@ -176,6 +181,7 @@ class PlaylistPlayer(
     }
 
     fun playDemoToneLoop() {
+        val firstFallback = !usingLocalDemo
         timeline?.onStopped()
         timeline = null
         tracks = emptyList()
@@ -192,6 +198,7 @@ class PlaylistPlayer(
         player.prepare()
         player.play()
         Log.i(TAG, "Local offline demo loop started (${demo.length()} bytes)")
+        if (firstFallback) onOfflineFallback?.invoke()
     }
 
     fun play() {
