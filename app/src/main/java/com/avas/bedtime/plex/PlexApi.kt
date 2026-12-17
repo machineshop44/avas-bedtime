@@ -307,12 +307,15 @@ class PlexApi(
 
     /** Prefer home Wi‑Fi, then remote, then relay — without testing reachability. */
     fun rankedConnections(server: ServerInfo): List<ServerInfo.Connection> {
-        return server.connections.distinctBy { it.uri }.sortedWith(
-            compareBy<ServerInfo.Connection> { if (it.local && !it.relay) 0 else 1 }
-                .thenBy { if (!it.local && !it.relay) 0 else 1 }
-                .thenBy { if (it.relay) 1 else 0 }
-                .thenBy { if (it.uri.startsWith("https")) 0 else 1 }
-        )
+        return server.connections
+            .distinctBy { it.uri }
+            .filter { PlexTransport.isSafeForToken(it.uri) }
+            .sortedWith(
+                compareBy<ServerInfo.Connection> { if (it.local && !it.relay) 0 else 1 }
+                    .thenBy { if (!it.local && !it.relay) 0 else 1 }
+                    .thenBy { if (it.relay) 1 else 0 }
+                    .thenBy { if (it.uri.startsWith("https")) 0 else 1 }
+            )
     }
 
     fun bestConnection(server: ServerInfo): String =
@@ -336,6 +339,7 @@ class PlexApi(
             for (conn in rankedConnections(server)) {
                 val base = conn.uri.trimEnd('/')
                 val ok = runCatching {
+                    PlexTransport.requireSafeForToken(base)
                     val request = Request.Builder()
                         .url("$base/identity")
                         .get()
@@ -378,6 +382,7 @@ class PlexApi(
                     .readTimeout(8, TimeUnit.SECONDS)
                     .build()
                 val base = uri.trimEnd('/')
+                PlexTransport.requireSafeForToken(base)
                 val request = Request.Builder()
                     .url("$base/identity")
                     .get()
@@ -426,6 +431,7 @@ class PlexApi(
 
     private fun serverGet(serverUrl: String, token: String, path: String): JSONObject {
         val base = serverUrl.trimEnd('/')
+        PlexTransport.requireSafeForToken(base)
         val url = if (path.startsWith("http")) path else "$base$path"
         val request = Request.Builder()
             .url(url)

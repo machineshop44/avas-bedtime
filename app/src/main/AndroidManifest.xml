@@ -40,11 +40,15 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback|microphone" />
 
+        <!-- App-owned alarms only; other apps cannot start bedtime or flush Discord. -->
         <receiver
             android:name=".session.BedtimeAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".session.BedtimeBootReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.avas.bedtime.BEDTIME_ALARM" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>

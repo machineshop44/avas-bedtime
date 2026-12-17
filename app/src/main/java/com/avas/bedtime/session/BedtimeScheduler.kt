@@ -8,10 +8,6 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.avas.bedtime.AvaBedtimeApp
-import com.avas.bedtime.data.BedtimeSettings
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 
 /**
  * Optional auto-start at the configured bedtime clock.
@@ -21,7 +17,7 @@ object BedtimeScheduler {
     private const val REQ = 77
     const val ACTION_ALARM = "com.avas.bedtime.BEDTIME_ALARM"
 
-    fun reschedule(context: Context, settings: BedtimeSettings) {
+    fun reschedule(context: Context, settings: com.avas.bedtime.data.BedtimeSettings) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = pendingIntent(context)
         am.cancel(pi)
@@ -68,44 +64,30 @@ object BedtimeScheduler {
     }
 }
 
+/**
+ * Not exported. Only our own AlarmManager PendingIntents can deliver here,
+ * so another app on the phone cannot start bedtime or flush Discord.
+ */
 class BedtimeAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action != BedtimeScheduler.ACTION_ALARM &&
-            action != Intent.ACTION_BOOT_COMPLETED &&
             action != NightSummaryDispatcher.ACTION_FLUSH
         ) {
             return
         }
-        Log.i("BedtimeScheduler", "Received $action")
+        Log.i(TAG, "Received $action")
         val pending = goAsync()
         Thread({
             try {
-                val app = context.applicationContext as? AvaBedtimeApp
-                val settings = if (app != null) {
-                    runBlocking { app.settingsRepository.settings.first() }
-                } else {
-                    BedtimeService.latestSettings
-                }
+                val settings = BedtimeBootReceiver.loadSettings(context)
                 BedtimeService.applyStirSettings(settings)
                 if (action == NightSummaryDispatcher.ACTION_FLUSH) {
                     NightSummaryDispatcher.flushIfDueSync(context, settings)
                     return@Thread
                 }
-                if (action == Intent.ACTION_BOOT_COMPLETED) {
-                    NightSummaryDispatcher.flushIfDueSync(context, settings)
-                    com.avas.bedtime.data.NightProgressStore(context).load()?.let { pending ->
-                        if (pending.deadlineEpochMs > System.currentTimeMillis()) {
-                            NightSummaryDispatcher.scheduleFlush(context, pending.deadlineEpochMs)
-                        }
-                    }
-                    if (settings.autoStartAtBedtime) {
-                        BedtimeScheduler.reschedule(context, settings)
-                    }
-                    return@Thread
-                }
                 if (!settings.hasBedtimePlaylist) {
-                    Log.w("BedtimeScheduler", "Alarm fired but playlist not configured")
+                    Log.w(TAG, "Alarm fired but playlist not configured")
                     return@Thread
                 }
                 val start = Intent(context, BedtimeService::class.java)
@@ -115,10 +97,14 @@ class BedtimeAlarmReceiver : BroadcastReceiver() {
                     BedtimeScheduler.reschedule(context, settings)
                 }
             } catch (e: Exception) {
-                Log.e("BedtimeScheduler", "Alarm handling failed", e)
+                Log.e(TAG, "Alarm handling failed", e)
             } finally {
                 pending.finish()
             }
         }, "BedtimeAlarm").start()
+    }
+
+    companion object {
+        private const val TAG = "BedtimeScheduler"
     }
 }

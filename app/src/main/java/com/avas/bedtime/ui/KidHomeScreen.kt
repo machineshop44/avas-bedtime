@@ -484,7 +484,7 @@ fun KidHomeScreen(
                     text = when {
                         startingOver ->
                             "Heard a stir — starting over"
-                        offline -> "Can't reach the music"
+                        offline -> session.statusMessage.ifBlank { "Can't reach the music" }
                         session.active -> "Sleepy music is on"
                         !ready -> "Grown-ups: tap the gear to pick music"
                         else -> settings.playlistTitle.ifBlank { "Ready for bed" }

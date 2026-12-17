@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <!--
-      Cleartext is required for local Plex (http://192.168.x.x:32400).
-      Android domain-config cannot match private IP ranges, so base cleartext stays on.
-      plex.direct is listed explicitly for remote/relay HTTP endpoints.
+      Android cannot match private IP CIDR ranges in domain-config, and home
+      Plex is often http://192.168.x.x:32400, so base cleartext must stay on.
+      App code (PlexTransport) refuses to send the Plex token over public
+      cleartext HTTP; only private LAN, localhost, and *.plex.direct are allowed.
     -->
     <base-config cleartextTrafficPermitted="true" />
     <domain-config cleartextTrafficPermitted="true">

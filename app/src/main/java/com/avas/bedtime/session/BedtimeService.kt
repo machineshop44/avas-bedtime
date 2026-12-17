@@ -26,6 +26,7 @@ import com.avas.bedtime.data.NightSessionStore
 import com.avas.bedtime.data.ScheduleTime
 import com.avas.bedtime.detect.StirDetector
 import com.avas.bedtime.detect.StirSource
+import com.avas.bedtime.player.OfflineReason
 import com.avas.bedtime.player.PlaylistPlayer
 import com.avas.bedtime.player.PlaylistProgress
 import com.avas.bedtime.player.UnreachableAnnouncer
@@ -107,7 +108,7 @@ class BedtimeService : Service() {
         player.onTrackChanged = {
             stirDetector?.ignoreAudioChange()
         }
-        player.onOfflineFallback = { onPlexUnreachable() }
+        player.onOfflineFallback = { reason -> onOfflineFallback(reason) }
         player.onPlaybackError = { code ->
             scope.launch {
                 if (_state.value.active) {
@@ -214,18 +215,18 @@ class BedtimeService : Service() {
         loadJob?.cancel()
         val loadGen = ++playGeneration
         loadJob = scope.launch {
-            val started = startPlayback(settings, loadGen)
+            val result = startPlayback(settings, loadGen)
             if (!isActive || loadGen != playGeneration) return@launch
-            if (!started) {
+            if (result != null) {
                 _state.value = _state.value.copy(
-                    statusMessage = "Could not reach Plex — playing offline tone"
+                    statusMessage = UnreachableAnnouncer.statusLine(result)
                 )
                 if (loadGen == playGeneration) {
                     withContext(Dispatchers.IO) {
                         // Ensure WAV exists off-main before ExoPlayer opens it.
                         com.avas.bedtime.player.OfflineDemoTone.ensureFile(this@BedtimeService)
                     }
-                    player.playDemoToneLoop()
+                    player.playDemoToneLoop(result)
                 }
             }
             if (!isActive || loadGen != playGeneration) return@launch
@@ -234,26 +235,29 @@ class BedtimeService : Service() {
         }
     }
 
-    /** Spoken warning, then a quiet tone, then a Plex retry every few minutes. */
-    private fun onPlexUnreachable() {
+    /** Spoken warning, then a quiet tone; retries only when Plex might come back. */
+    private fun onOfflineFallback(reason: OfflineReason) {
         if (!_state.value.active) return
         _state.value = _state.value.copy(
             offlineFallback = true,
-            statusMessage = "Can't reach the Plex server"
+            statusMessage = UnreachableAnnouncer.statusLine(reason)
         )
         val now = SystemClock.elapsedRealtime()
         if (now - lastAnnounceElapsed >= ANNOUNCE_GAP_MS) {
             lastAnnounceElapsed = now
             stirDetector?.ignoreAudioChange(20_000L)
-            announcer.speak(UnreachableAnnouncer.message(this, latestSettings.childName)) { }
+            announcer.speak(
+                UnreachableAnnouncer.message(this, latestSettings.childName, reason)
+            ) { }
         }
-        if (plexRetryJob?.isActive == true) return
+        val shouldRetry = reason == OfflineReason.Unreachable || reason == OfflineReason.Playback
+        if (!shouldRetry || plexRetryJob?.isActive == true) return
         val gen = playGeneration
         plexRetryJob = scope.launch {
             while (isActive && gen == playGeneration && _state.value.active && player.isLocalDemo) {
                 delay(PLEX_RETRY_MS)
                 if (gen != playGeneration || !_state.value.active || !player.isLocalDemo) return@launch
-                if (startPlayback(latestSettings, gen)) {
+                if (startPlayback(latestSettings, gen) == null) {
                     _state.value = _state.value.copy(
                         offlineFallback = false,
                         statusMessage = "Playing"
@@ -353,10 +357,16 @@ class BedtimeService : Service() {
         progressStore.save(currentNightProgress())
     }
 
-    private suspend fun startPlayback(settings: BedtimeSettings, loadGen: Int): Boolean {
-        if (!settings.hasBedtimePlaylist) return false
+    /**
+     * @return null on success, or the offline reason when local tone should play.
+     */
+    private suspend fun startPlayback(settings: BedtimeSettings, loadGen: Int): OfflineReason? {
+        if (!settings.hasBedtimePlaylist) return OfflineReason.EmptyPlaylist
         return withContext(Dispatchers.IO) {
             runCatching {
+                if (!com.avas.bedtime.plex.PlexTransport.isSafeForToken(settings.serverUrl)) {
+                    return@withContext OfflineReason.UnsafeUrl
+                }
                 val clientId = settings.clientId.ifBlank { "ava-bedtime" }
                 val api = PlexApi(clientId)
                 val tracks = if (settings.playlistId.startsWith("section:")) {
@@ -373,10 +383,10 @@ class BedtimeService : Service() {
                         settings.playlistId
                     ).getOrThrow()
                 }
-                if (tracks.isEmpty()) error("Playlist is empty")
+                if (tracks.isEmpty()) return@withContext OfflineReason.EmptyPlaylist
                 val ordered = orderTracks(tracks, settings.shufflePlaylist)
                 withContext(Dispatchers.Main) {
-                    if (loadGen != playGeneration) return@withContext false
+                    if (loadGen != playGeneration) return@withContext null
                     player.setTracks(
                         api,
                         settings.serverUrl,
@@ -384,11 +394,26 @@ class BedtimeService : Service() {
                         clientId,
                         ordered
                     )
-                    true
+                    null
                 }
-            }.onFailure {
-                Log.e(TAG, "Plex playback failed", it)
-            }.getOrDefault(false)
+            }.getOrElse { err ->
+                Log.e(TAG, "Plex playback failed", err)
+                classifyPlaybackFailure(err)
+            }
+        }
+    }
+
+    private fun classifyPlaybackFailure(err: Throwable): OfflineReason {
+        val msg = err.message.orEmpty()
+        return when {
+            msg.contains("rejected the token", ignoreCase = true) ||
+                msg.contains("unauthorized", ignoreCase = true) ||
+                msg.contains("401") ||
+                msg.contains("403") -> OfflineReason.Auth
+            msg.contains("empty", ignoreCase = true) -> OfflineReason.EmptyPlaylist
+            msg.contains("isn't safe", ignoreCase = true) ||
+                msg.contains("plain HTTP", ignoreCase = true) -> OfflineReason.UnsafeUrl
+            else -> OfflineReason.Unreachable
         }
     }
 

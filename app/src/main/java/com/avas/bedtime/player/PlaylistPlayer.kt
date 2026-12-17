@@ -64,7 +64,7 @@ class PlaylistPlayer(
     var onTrackChanged: (() -> Unit)? = null
     var onPlaybackError: ((String) -> Unit)? = null
     /** Fires once each time playback drops from Plex onto the local tone. */
-    var onOfflineFallback: (() -> Unit)? = null
+    var onOfflineFallback: ((OfflineReason) -> Unit)? = null
 
     val isLocalDemo: Boolean
         get() = usingLocalDemo
@@ -142,6 +142,7 @@ class PlaylistPlayer(
         clientId: String,
         tracks: List<PlexApi.Track>
     ) {
+        com.avas.bedtime.plex.PlexTransport.requireSafeForToken(serverUrl)
         this.tracks = tracks
         usingLocalDemo = false
         recoverySkips = 0
@@ -180,7 +181,7 @@ class PlaylistPlayer(
         Log.i(TAG, "Playing ${tracks.size} Plex tracks (timeline reporting on)")
     }
 
-    fun playDemoToneLoop() {
+    fun playDemoToneLoop(reason: OfflineReason = OfflineReason.Unreachable) {
         val firstFallback = !usingLocalDemo
         timeline?.onStopped()
         timeline = null
@@ -197,8 +198,8 @@ class PlaylistPlayer(
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.prepare()
         player.play()
-        Log.i(TAG, "Local offline demo loop started (${demo.length()} bytes)")
-        if (firstFallback) onOfflineFallback?.invoke()
+        Log.i(TAG, "Local offline demo loop started (${demo.length()} bytes) reason=$reason")
+        if (firstFallback) onOfflineFallback?.invoke(reason)
     }
 
     fun play() {
@@ -245,13 +246,13 @@ class PlaylistPlayer(
 
     private fun recoverFromError() {
         if (usingLocalDemo) {
-            playDemoToneLoop()
+            playDemoToneLoop(OfflineReason.Playback)
             return
         }
         val count = player.mediaItemCount
         if (count <= 0 || recoverySkips >= MAX_RECOVERY_SKIPS) {
             Log.w(TAG, "Recovery cap reached ($recoverySkips) — offline demo")
-            playDemoToneLoop()
+            playDemoToneLoop(OfflineReason.Playback)
             return
         }
         recoverySkips++
@@ -265,7 +266,7 @@ class PlaylistPlayer(
             Log.i(TAG, "Recovered by skipping to index $next (skip #$recoverySkips)")
         }.onFailure {
             Log.e(TAG, "Skip recovery failed — falling back to offline demo", it)
-            playDemoToneLoop()
+            playDemoToneLoop(OfflineReason.Playback)
         }
     }
 
@@ -327,3 +328,11 @@ data class PlaylistProgress(
     val title: String,
     val positionMs: Long
 )
+
+enum class OfflineReason {
+    Unreachable,
+    EmptyPlaylist,
+    Auth,
+    Playback,
+    UnsafeUrl
+}

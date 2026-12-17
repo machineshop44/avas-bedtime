@@ -91,13 +91,32 @@ class UnreachableAnnouncer(context: Context) : TextToSpeech.OnInitListener {
             return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         }
 
-        fun message(context: Context, childName: String): String {
+        fun message(context: Context, childName: String, reason: OfflineReason): String {
             val name = childName.trim().ifBlank { "Ava" }
-            return if (hasInternet(context)) {
-                "$name's bedtime can't reach the Plex server."
-            } else {
-                "The internet is down, so $name's bedtime can't reach the Plex server."
+            return when (reason) {
+                OfflineReason.EmptyPlaylist ->
+                    "$name's bedtime playlist is empty. Grown-ups need to pick music in Settings."
+                OfflineReason.Auth ->
+                    "Plex signed $name's bedtime out. Grown-ups need to sign in again."
+                OfflineReason.UnsafeUrl ->
+                    "The Plex address isn't safe for bedtime. Grown-ups need to pick the home or secure link."
+                OfflineReason.Playback ->
+                    "There's a problem playing the music files. Trying a quiet bedtime tone instead."
+                OfflineReason.Unreachable ->
+                    if (hasInternet(context)) {
+                        "$name's bedtime can't reach the Plex server."
+                    } else {
+                        "The internet is down, so $name's bedtime can't reach the Plex server."
+                    }
             }
+        }
+
+        fun statusLine(reason: OfflineReason): String = when (reason) {
+            OfflineReason.EmptyPlaylist -> "Playlist is empty"
+            OfflineReason.Auth -> "Plex sign-in needed"
+            OfflineReason.UnsafeUrl -> "Plex address isn't safe"
+            OfflineReason.Playback -> "Playback problem"
+            OfflineReason.Unreachable -> "Can't reach the Plex server"
         }
     }
 }

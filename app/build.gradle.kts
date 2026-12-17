@@ -12,8 +12,8 @@ android {
         applicationId = "com.avas.bedtime"
         minSdk = 28
         targetSdk = 35
-        versionCode = 60
-        versionName = "0.6.18"
+        versionCode = 61
+        versionName = "0.6.19"
     }
 
     // Force v1+v2 like ArrsHub. AGP skips v1 when minSdk>=24 unless enabled.

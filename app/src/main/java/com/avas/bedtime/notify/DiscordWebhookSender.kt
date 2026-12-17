@@ -5,6 +5,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URI
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
@@ -20,11 +21,23 @@ object DiscordWebhookSender {
     private val asyncExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "DiscordWebhook").apply { isDaemon = true }
     }
+    private val webhookPath = Regex("^/api/webhooks/\\d+/[A-Za-z0-9_-]+$")
 
+    /**
+     * Accepts only real Discord webhook URLs: https, host discord(app).com,
+     * path /api/webhooks/{id}/{token}, no user-info tricks.
+     */
     fun isValidWebhookUrl(url: String): Boolean {
         val trimmed = url.trim()
-        return trimmed.startsWith("https://discord.com/api/webhooks/") ||
-            trimmed.startsWith("https://discordapp.com/api/webhooks/")
+        if (trimmed.isEmpty()) return false
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        if (!uri.userInfo.isNullOrEmpty()) return false
+        val host = uri.host?.lowercase() ?: return false
+        if (host != "discord.com" && host != "discordapp.com") return false
+        if (uri.port != -1 && uri.port != 443) return false
+        val path = uri.path ?: return false
+        return webhookPath.matches(path) && uri.query.isNullOrEmpty() && uri.fragment.isNullOrEmpty()
     }
 
     /**

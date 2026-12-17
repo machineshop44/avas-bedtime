@@ -141,6 +141,7 @@ class PlexTimelineReporter(
             append("&playbackTime=").append(timeMs)
             append("&continuing=").append(if (state == "stopped") "0" else "1")
         }
+        PlexTransport.requireSafeForToken(base)
         val url = "$base/:/timeline?$query"
         val request = Request.Builder()
             .url(url)
