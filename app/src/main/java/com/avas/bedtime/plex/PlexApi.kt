@@ -330,11 +330,12 @@ class PlexApi(
         token: String = server.accessToken
     ): Result<ServerInfo.Connection> = withContext(Dispatchers.IO) {
         runCatching {
-            val probeClient = OkHttpClient.Builder()
-                .connectTimeout(4, TimeUnit.SECONDS)
-                .readTimeout(6, TimeUnit.SECONDS)
-                .callTimeout(8, TimeUnit.SECONDS)
-                .build()
+            val probeClient = PlexTransport.hardened(
+                OkHttpClient.Builder()
+                    .connectTimeout(4, TimeUnit.SECONDS)
+                    .readTimeout(6, TimeUnit.SECONDS)
+                    .callTimeout(8, TimeUnit.SECONDS)
+            ).build()
             val errors = mutableListOf<String>()
             for (conn in rankedConnections(server)) {
                 val base = conn.uri.trimEnd('/')
@@ -377,10 +378,11 @@ class PlexApi(
     suspend fun testConnection(uri: String, token: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val probeClient = OkHttpClient.Builder()
-                    .connectTimeout(5, TimeUnit.SECONDS)
-                    .readTimeout(8, TimeUnit.SECONDS)
-                    .build()
+                val probeClient = PlexTransport.hardened(
+                    OkHttpClient.Builder()
+                        .connectTimeout(5, TimeUnit.SECONDS)
+                        .readTimeout(8, TimeUnit.SECONDS)
+                ).build()
                 val base = uri.trimEnd('/')
                 PlexTransport.requireSafeForToken(base)
                 val request = Request.Builder()
@@ -471,9 +473,10 @@ class PlexApi(
 
     companion object {
         fun defaultClient(): OkHttpClient =
-            OkHttpClient.Builder()
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .build()
+            PlexTransport.hardened(
+                OkHttpClient.Builder()
+                    .connectTimeout(12, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+            ).build()
     }
 }

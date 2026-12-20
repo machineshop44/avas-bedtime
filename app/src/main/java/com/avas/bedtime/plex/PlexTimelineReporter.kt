@@ -25,10 +25,11 @@ class PlexTimelineReporter(
     private val token: String,
     private val clientId: String,
     private val scope: CoroutineScope,
-    private val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .build()
+    private val http: OkHttpClient = PlexTransport.hardened(
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+    ).build()
 ) {
     private val sessionId = UUID.randomUUID().toString()
     private var pulseJob: Job? = null
@@ -103,7 +104,7 @@ class PlexTimelineReporter(
             runCatching {
                 postTimeline(state, key, time, duration)
             }.onFailure {
-                Log.w(TAG, "Timeline $state failed: ${it.message}")
+                com.avas.bedtime.util.SafeLog.w(TAG, "Timeline $state failed: ${it.message}")
             }
         }
     }
@@ -119,7 +120,7 @@ class PlexTimelineReporter(
             runCatching {
                 postTimeline(state, ratingKey, time, durationMs.coerceAtLeast(1L))
             }.onFailure {
-                Log.w(TAG, "Timeline $state failed: ${it.message}")
+                com.avas.bedtime.util.SafeLog.w(TAG, "Timeline $state failed: ${it.message}")
             }
         }
     }

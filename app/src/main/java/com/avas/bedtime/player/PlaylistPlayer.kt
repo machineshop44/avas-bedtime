@@ -128,7 +128,7 @@ class PlaylistPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Log.e(TAG, "Playback error: ${error.errorCodeName}", error)
+                com.avas.bedtime.util.SafeLog.e(TAG, "Playback error: ${error.errorCodeName}", error)
                 onPlaybackError?.invoke(error.errorCodeName ?: "playback_error")
                 recoverFromError()
             }
@@ -265,7 +265,7 @@ class PlaylistPlayer(
             timeline?.onSeekOrTrackChange()
             Log.i(TAG, "Recovered by skipping to index $next (skip #$recoverySkips)")
         }.onFailure {
-            Log.e(TAG, "Skip recovery failed — falling back to offline demo", it)
+            com.avas.bedtime.util.SafeLog.e(TAG, "Skip recovery failed — falling back to offline demo", it)
             playDemoToneLoop(OfflineReason.Playback)
         }
     }

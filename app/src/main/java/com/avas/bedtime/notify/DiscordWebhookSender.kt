@@ -90,7 +90,7 @@ object DiscordWebhookSender {
                     }
                 }
             }.onFailure {
-                Log.e(TAG, "Discord webhook failed (attempt ${attempt + 1})", it)
+                com.avas.bedtime.util.SafeLog.e(TAG, "Discord webhook failed (attempt ${attempt + 1})", it)
             }.getOrDefault(false)
             if (ok) return true
             if (attempt < 1) Thread.sleep(1_500L * (attempt + 1))

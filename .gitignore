@@ -22,6 +22,12 @@ Thumbs.db
 .env.*
 *.keystore
 *.jks
+*.p12
+*.pfx
+signing.properties
+keystore.properties
+ava-signing-lineage.bin
+*.idsig
 
 # Local temp / export scratch
 .tmp-screens/

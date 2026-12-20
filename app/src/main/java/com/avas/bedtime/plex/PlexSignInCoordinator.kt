@@ -63,7 +63,7 @@ class PlexSignInCoordinator(
                 val token = api.waitForPinAuth(pin, timeoutMs = 5 * 60_000L).getOrThrow()
                 finishWithToken(api, clientId, token)
             }.onFailure { err ->
-                Log.e(TAG, "Plex sign-in failed", err)
+                com.avas.bedtime.util.SafeLog.e(TAG, "Plex sign-in failed", err)
                 if (err is kotlinx.coroutines.CancellationException) throw err
                 _state.value = State(
                     waiting = false,

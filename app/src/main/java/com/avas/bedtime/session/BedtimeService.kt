@@ -397,7 +397,7 @@ class BedtimeService : Service() {
                     null
                 }
             }.getOrElse { err ->
-                Log.e(TAG, "Plex playback failed", err)
+                com.avas.bedtime.util.SafeLog.e(TAG, "Plex playback failed", err)
                 classifyPlaybackFailure(err)
             }
         }
