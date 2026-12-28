@@ -5,11 +5,18 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 private val Context.dataStore by preferencesDataStore(name = "bedtime_settings")
 
@@ -67,6 +74,11 @@ data class BedtimeSettings(
     val wakeLabel: String get() = ScheduleTime.formatClock(wakeHour, wakeMinute)
 }
 
+internal fun secretsChanged(before: BedtimeSettings, after: BedtimeSettings): Boolean =
+    before.plexToken != after.plexToken ||
+        before.serverAccessToken != after.serverAccessToken ||
+        before.discordWebhookUrl != after.discordWebhookUrl
+
 class SettingsRepository(private val context: Context) {
     private val secrets = SecretsStore(context)
 
@@ -96,6 +108,7 @@ class SettingsRepository(private val context: Context) {
         val discordWebhookUrl = stringPreferencesKey("discord_webhook_url")
         val detectionMigrated = booleanPreferencesKey("detection_defaults_migrated_v1")
         val secretsMigrated = booleanPreferencesKey("secrets_migrated_v1")
+        val secretsRevision = longPreferencesKey("secrets_revision")
         val shufflePlaylist = booleanPreferencesKey("shuffle_playlist")
         val autoStartAtBedtime = booleanPreferencesKey("auto_start_at_bedtime")
         val buttonIcons = booleanPreferencesKey("button_icons")
@@ -187,6 +200,30 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    private val editQueue = Channel<(BedtimeSettings) -> BedtimeSettings>(Channel.UNLIMITED)
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            for (edit in editQueue) {
+                try {
+                    update(edit)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    com.avas.bedtime.util.SafeLog.e("SettingsRepository", "Could not save settings", e)
+                }
+            }
+        }
+    }
+
+    /**
+     * Saves in the order edits were made and outlives the screen that made them,
+     * so fast typing followed by Done keeps the final text.
+     */
+    fun updateInOrder(transform: (BedtimeSettings) -> BedtimeSettings) {
+        editQueue.trySend(transform)
+    }
+
     suspend fun update(transform: (BedtimeSettings) -> BedtimeSettings) {
         context.dataStore.edit { prefs ->
             val plex = secrets.plexToken.ifBlank { prefs[Keys.plexToken].orEmpty() }
@@ -224,6 +261,10 @@ class SettingsRepository(private val context: Context) {
             )
             val next = transform(current)
             secrets.writeAll(next.plexToken, next.serverAccessToken, next.discordWebhookUrl)
+            // Secrets live outside DataStore, which only emits when its own contents change.
+            if (secretsChanged(current, next)) {
+                prefs[Keys.secretsRevision] = (prefs[Keys.secretsRevision] ?: 0L) + 1
+            }
             prefs[Keys.clientId] = next.clientId
             prefs.remove(Keys.plexToken)
             prefs.remove(Keys.serverAccessToken)

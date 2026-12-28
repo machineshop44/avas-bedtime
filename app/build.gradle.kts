@@ -39,8 +39,8 @@ android {
         applicationId = "com.avas.bedtime"
         minSdk = 28
         targetSdk = 35
-        versionCode = 62
-        versionName = "0.6.20"
+        versionCode = 63
+        versionName = "0.6.21"
     }
 
     // Never re-zip APKs in publish scripts — that compresses resources.arsc and

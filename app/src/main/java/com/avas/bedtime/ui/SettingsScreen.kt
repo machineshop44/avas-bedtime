@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -266,6 +269,7 @@ fun SettingsScreen(
             .background(
                 Brush.verticalGradient(listOf(Color(0xFF1A2433), Color(0xFF243044)))
             )
+            .imePadding()
     ) {
         Column(
             modifier = Modifier
@@ -290,14 +294,14 @@ fun SettingsScreen(
         }
 
         SectionTitle("Child's name")
+        val nameDraft = remember { SettingsDraft(settings.childName) }
+        LaunchedEffect(settings.childName) { nameDraft.syncStored(settings.childName) }
         OutlinedTextField(
-            value = settings.childName,
+            value = nameDraft.text,
             onValueChange = { name ->
-                scope.launch {
-                    repository.update {
-                        it.copy(childName = name.take(24))
-                    }
-                }
+                val next = name.take(24)
+                nameDraft.edit(next)
+                repository.updateInOrder { it.copy(childName = next) }
             },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -363,22 +367,30 @@ fun SettingsScreen(
         }
 
         SectionTitle("Discord night summary")
+        val webhookDraft = remember { SettingsDraft(settings.discordWebhookUrl) }
+        LaunchedEffect(settings.discordWebhookUrl) {
+            webhookDraft.syncStored(settings.discordWebhookUrl)
+        }
         OutlinedTextField(
-            value = settings.discordWebhookUrl,
+            value = webhookDraft.text,
             onValueChange = { url ->
-                scope.launch {
-                    repository.update { it.copy(discordWebhookUrl = url.trim()) }
-                }
+                webhookDraft.edit(url)
+                val next = url.trim()
+                repository.updateInOrder { it.copy(discordWebhookUrl = next) }
             },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                autoCorrectEnabled = false
+            ),
             placeholder = {
                 Text("Webhook URL (optional)", color = Color(0xFF6B7A8F))
             },
             modifier = Modifier.fillMaxWidth(),
             colors = settingsFieldColors()
         )
-        if (settings.discordWebhookUrl.isNotBlank() &&
-            !com.avas.bedtime.notify.DiscordWebhookSender.isValidWebhookUrl(settings.discordWebhookUrl)
+        if (webhookDraft.text.isNotBlank() &&
+            !com.avas.bedtime.notify.DiscordWebhookSender.isValidWebhookUrl(webhookDraft.text)
         ) {
             Text(
                 "Needs a Discord webhook URL",
