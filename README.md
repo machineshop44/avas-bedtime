@@ -15,7 +15,7 @@ First Android app for Ava's phone: play a Plex playlist over Bluetooth, restart 
 1. Finish installing **Android Studio** and open it.
 2. Go through the setup wizard — install the default **Android SDK**.
 3. **File → Open** and choose this folder:
-   `C:\Users\machi\Desktop\Avas bedtime app`
+   the `avas-bedtime` project folder (wherever you cloned or unzipped it).
 4. When prompted, trust the project and let Gradle sync (first sync downloads a lot; can take several minutes).
 5. Plug in Ava's phone with a USB cable.
 6. On the phone: **Settings → About phone → tap Build number 7 times** → back → **Developer options → USB debugging ON**.

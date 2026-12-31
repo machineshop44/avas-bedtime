@@ -42,7 +42,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -104,6 +103,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 
 private const val HOLD_TO_STOP_MS = 1_500
+private const val HOLD_FOR_SETTINGS_MS = 3_000
 private const val CALM_AFTER_MS = 60_000L
 private const val CALM_BRIGHTNESS = 0.02f
 
@@ -263,6 +263,8 @@ fun KidHomeScreen(
     val haptic = LocalHapticFeedback.current
     val restartRing = remember { Animatable(0f) }
     val holdProgress = remember { Animatable(0f) }
+    val gearHoldProgress = remember { Animatable(0f) }
+    var showParentGate by remember { mutableStateOf(false) }
     var showHoldHint by remember { mutableStateOf(false) }
     LaunchedEffect(showHoldHint) {
         if (showHoldHint) {
@@ -418,11 +420,13 @@ fun KidHomeScreen(
                     )
                 }
 
-                IconButton(
-                    onClick = onOpenSettings,
+                // Parent gate: a single tap does nothing. Hold ~3 seconds, then answer
+                // a simple math question (ParentGateDialog) before Settings opens.
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .semantics { contentDescription = "Settings" }
+                        .semantics { contentDescription = "Settings. Grown-ups: press and hold." }
                         .shadow(
                             elevation = 8.dp,
                             shape = CircleShape,
@@ -433,6 +437,27 @@ fun KidHomeScreen(
                         .clip(CircleShape)
                         .background(colors.settingsBar)
                         .size(44.dp)
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = {
+                                    val hold = uiScope.launch {
+                                        gearHoldProgress.snapTo(0f)
+                                        gearHoldProgress.animateTo(
+                                            1f,
+                                            tween(durationMillis = HOLD_FOR_SETTINGS_MS, easing = LinearEasing)
+                                        )
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        showParentGate = true
+                                        gearHoldProgress.snapTo(0f)
+                                    }
+                                    tryAwaitRelease()
+                                    if (hold.isActive) {
+                                        hold.cancel()
+                                        gearHoldProgress.snapTo(0f)
+                                    }
+                                }
+                            )
+                        }
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
@@ -440,6 +465,18 @@ fun KidHomeScreen(
                         tint = colors.settingsText,
                         modifier = Modifier.size(24.dp)
                     )
+                    Canvas(Modifier.fillMaxSize()) {
+                        val progress = gearHoldProgress.value
+                        if (progress > 0f) {
+                            drawArc(
+                                color = colors.settingsText,
+                                startAngle = -90f,
+                                sweepAngle = 360f * progress,
+                                useCenter = false,
+                                style = Stroke(width = 3.dp.toPx())
+                            )
+                        }
+                    }
                 }
             }
 
@@ -486,7 +523,7 @@ fun KidHomeScreen(
                             "Heard a stir — starting over"
                         offline -> session.statusMessage.ifBlank { "Can't reach the music" }
                         session.active -> "Sleepy music is on"
-                        !ready -> "Grown-ups: tap the gear to pick music"
+                        !ready -> "Grown-ups: hold the gear to pick music"
                         else -> settings.playlistTitle.ifBlank { "Ready for bed" }
                     },
                     style = MaterialTheme.typography.titleLarge.copy(
@@ -630,7 +667,7 @@ fun KidHomeScreen(
                         labelSp = metrics.buttonLabelSp,
                         onClick = {
                             if (!ready) {
-                                onOpenSettings()
+                                // Settings is behind the parent gate; the hint tells grown-ups to hold the gear.
                                 return@BigRoundButton
                             }
                             if (!hasPermissions()) {
@@ -642,6 +679,15 @@ fun KidHomeScreen(
                     )
                 }
             }
+        }
+        if (showParentGate) {
+            ParentGateDialog(
+                onPassed = {
+                    showParentGate = false
+                    onOpenSettings()
+                },
+                onDismiss = { showParentGate = false }
+            )
         }
         // Draw above home UI so the unicorn isn't hidden under START/STOP.
         ThemePasserby(

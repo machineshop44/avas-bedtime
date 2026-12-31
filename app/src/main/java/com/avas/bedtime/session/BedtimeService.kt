@@ -69,6 +69,7 @@ class BedtimeService : Service() {
     private var endsAtElapsed = 0L
     private var lastNotificationContent: String? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var wifiLockWatchJob: Job? = null
 
     private var loggingSession = false
     private var sessionStartedAtMs = 0L
@@ -706,9 +707,25 @@ class BedtimeService : Service() {
             setReferenceCounted(false)
             acquire()
         }
+        // WifiLock has no timeout of its own. Check periodically and drop the lock if the
+        // session has ended without going through the normal release path, so it can never
+        // stay held indefinitely. While a session is active the lock is kept.
+        wifiLockWatchJob = scope.launch {
+            while (isActive) {
+                delay(WIFI_LOCK_CHECK_MS)
+                if (!_state.value.active) {
+                    Log.w(TAG, "Wi-Fi lock still held with no active session — releasing")
+                    runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+                    wifiLock = null
+                    break
+                }
+            }
+        }
     }
 
     private fun releaseWifiLock() {
+        wifiLockWatchJob?.cancel()
+        wifiLockWatchJob = null
         runCatching {
             wifiLock?.takeIf { it.isHeld }?.release()
         }
@@ -788,6 +805,7 @@ class BedtimeService : Service() {
 
     companion object {
         private const val TAG = "BedtimeService"
+        private const val WIFI_LOCK_CHECK_MS = 15 * 60_000L
         const val ACTION_START = "com.avas.bedtime.START"
         const val ACTION_STOP = "com.avas.bedtime.STOP"
         const val ACTION_RESTART = "com.avas.bedtime.RESTART"

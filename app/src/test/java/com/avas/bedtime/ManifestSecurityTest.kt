@@ -104,4 +104,18 @@ class ManifestSecurityTest {
             Regex("signingConfig\\s*=\\s*signingConfigs\\.getByName\\(\"debug\"\\)").containsMatchIn(release)
         )
     }
+
+    @Test
+    fun exactAlarmPermissionsAreSplitByAndroidVersion() {
+        val root = parse(File(appDir(), "src/main/AndroidManifest.xml")).documentElement
+        val nodes = root.getElementsByTagName("uses-permission")
+        val perms = (0 until nodes.length).map { nodes.item(it) as Element }
+            .associate {
+                it.getAttributeNS(androidNs, "name") to it.getAttributeNS(androidNs, "maxSdkVersion")
+            }
+        assertEquals("32", perms["android.permission.SCHEDULE_EXACT_ALARM"])
+        assertTrue(perms.containsKey("android.permission.USE_EXACT_ALARM"))
+        assertEquals("", perms["android.permission.USE_EXACT_ALARM"])
+        assertFalse(perms.isEmpty())
+    }
 }
