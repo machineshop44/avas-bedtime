@@ -68,3 +68,8 @@ Docs only: complete list of what is still open. No code changed.
 ## Repo layout
 
 `master` is the default branch and the single source of truth. The duplicate `main` branch no longer exists on the remote.
+
+## 2026-12-31 branch cleanup addendum
+
+- Removed from GitHub on 2026-12-31: `fix/2026-12-31-followup`, `fix/2026-12-31-safe-pass` and `main`.
+- `master` is the default branch and is now the single source of truth.
