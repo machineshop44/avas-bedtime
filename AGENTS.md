@@ -30,3 +30,20 @@ Purpose-built kid UI: huge START/STOP targets, hold-to-stop with progress fill a
 
 ### Keep or abandon? — Keep
 No existing product does this job: Little Ears (kids' player, parental PIN, sleep timer) pulls from Jellyfin/local files, not a Plex playlist, and has no stir detection or parent notifications; Plex/Plexamp and kids' sleep-sound apps have no scheduled all-night session, microphone stir monitoring, Discord night summary, or offline-tone fallback. The integration with Andrew's Plex library and Ava's routine is the product. Verdict: **keep** — fix the parent gate and plex.direct cleartext, then let it be boring and reliable; resist feature growth.
+
+## 2026-12-31 safe-fix pass
+
+Branch `fix/2026-12-31-safe-pass`, merged into `master`. Built and unit-tested on Linux (debug APK, 26 unit tests passing, lint run).
+
+- DONE — Parent gate: the settings gear no longer opens Settings on a tap. A grown-up holds it for 3 seconds (a ring fills around the gear), then answers a simple addition question. START no longer opens Settings when no playlist is picked; the hint now says "hold the gear".
+- DONE — Recovery counter: `recoverySkips` resets after 30 seconds of healthy playback following a recovery, and when a track finishes normally, so scattered hiccups no longer add up to the offline tone over a night.
+- DONE — Exact-alarm permissions: `SCHEDULE_EXACT_ALARM` is now limited to Android 12–12L (`maxSdkVersion=32`) and `USE_EXACT_ALARM` covers Android 13+. Dropping `USE_EXACT_ALARM` outright would have made bedtime auto-start inexact on Android 14+, where `SCHEDULE_EXACT_ALARM` is denied by default.
+- DONE — Wi-Fi lock: `WifiLock` has no timeout API, so a watchdog checks every 15 minutes and releases the lock if no bedtime session is active. Normal stop/destroy still release it.
+- DONE — README: removed the local Windows project path.
+- STILL NEEDS WORK — Left alone on purpose (need Andrew's device testing): the JDK path in `gradle.properties`, Plex cleartext/redirect token handling, and release signing.
+- STILL NEEDS WORK — Parent gate not yet tried on Ava's phone (hold + math dialog, keyboard, rotation).
+- STILL NEEDS WORK — Older audit items not in this pass: dependency updates / release lint, duplicated settings mapping.
+
+## Repo layout
+
+`master` is the default branch and the single source of truth. `main` holds the same files as an earlier `master` commit (identical content, separate commit) and is kept until Andrew decides whether to remove it.

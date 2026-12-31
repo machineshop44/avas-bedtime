@@ -60,6 +60,7 @@ class PlaylistPlayer(
     private var usingLocalDemo = false
     private var recoverySkips = 0
     private var resumeJob: Job? = null
+    private var healthyResetJob: Job? = null
 
     var onTrackChanged: (() -> Unit)? = null
     var onPlaybackError: ((String) -> Unit)? = null
@@ -97,6 +98,7 @@ class PlaylistPlayer(
     init {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) scheduleRecoveryReset() else healthyResetJob?.cancel()
                 val reporter = timeline ?: return
                 if (isPlaying) reporter.onPlaying() else reporter.onPaused()
                 if (!isPlaying && shouldAutoResume()) {
@@ -114,6 +116,12 @@ class PlaylistPlayer(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // A track that played all the way through means playback is healthy again.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && recoverySkips > 0) {
+                    Log.i(TAG, "Track finished normally — recovery counter reset")
+                    recoverySkips = 0
+                    healthyResetJob?.cancel()
+                }
                 bindCurrentTrackToTimeline()
                 timeline?.onSeekOrTrackChange()
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
@@ -128,6 +136,7 @@ class PlaylistPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                healthyResetJob?.cancel()
                 com.avas.bedtime.util.SafeLog.e(TAG, "Playback error: ${error.errorCodeName}", error)
                 onPlaybackError?.invoke(error.errorCodeName ?: "playback_error")
                 recoverFromError()
@@ -212,6 +221,7 @@ class PlaylistPlayer(
 
     fun stopAndClear() {
         resumeJob?.cancel()
+        healthyResetJob?.cancel()
         timeline?.onStopped()
         timeline = null
         tracks = emptyList()
@@ -239,9 +249,27 @@ class PlaylistPlayer(
 
     fun release() {
         resumeJob?.cancel()
+        healthyResetJob?.cancel()
         timeline?.onStopped()
         timeline = null
         player.release()
+    }
+
+    /**
+     * After a recovery skip, [HEALTHY_PLAYBACK_RESET_MS] of uninterrupted playback forgives
+     * earlier errors, so a few hiccups spread across a whole night don't add up to the cap.
+     * Errors that keep coming (each within the window) still reach the cap and fall back.
+     */
+    private fun scheduleRecoveryReset() {
+        healthyResetJob?.cancel()
+        if (recoverySkips == 0 || usingLocalDemo) return
+        healthyResetJob = scope.launch {
+            delay(HEALTHY_PLAYBACK_RESET_MS)
+            if (!usingLocalDemo && player.isPlaying && recoverySkips > 0) {
+                Log.i(TAG, "Healthy playback for ${HEALTHY_PLAYBACK_RESET_MS / 1000}s — recovery counter reset (was $recoverySkips)")
+                recoverySkips = 0
+            }
+        }
     }
 
     private fun recoverFromError() {
@@ -264,6 +292,8 @@ class PlaylistPlayer(
             bindCurrentTrackToTimeline()
             timeline?.onSeekOrTrackChange()
             Log.i(TAG, "Recovered by skipping to index $next (skip #$recoverySkips)")
+            // Start the forgiveness window even if the playing state did not toggle.
+            scheduleRecoveryReset()
         }.onFailure {
             com.avas.bedtime.util.SafeLog.e(TAG, "Skip recovery failed — falling back to offline demo", it)
             playDemoToneLoop(OfflineReason.Playback)
@@ -297,6 +327,7 @@ class PlaylistPlayer(
     companion object {
         private const val TAG = "PlaylistPlayer"
         private const val MAX_RECOVERY_SKIPS = 8
+        private const val HEALTHY_PLAYBACK_RESET_MS = 30_000L
 
         private fun loadArtworkPng(context: Context): ByteArray {
             val size = (128 * context.resources.displayMetrics.density).toInt().coerceAtLeast(128)
