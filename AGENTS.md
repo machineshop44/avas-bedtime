@@ -44,6 +44,27 @@ Branch `fix/2026-12-31-safe-pass`, merged into `master`. Built and unit-tested o
 - STILL NEEDS WORK — Parent gate not yet tried on Ava's phone (hold + math dialog, keyboard, rotation).
 - STILL NEEDS WORK — Older audit items not in this pass: dependency updates / release lint, duplicated settings mapping.
 
+## 2026-12-31 follow-up pass
+
+Docs only: complete list of what is still open. No code changed.
+
+### Still open (complete list as of this pass)
+
+- **Not released or installed.** No version bump or new APK since 0.6.21. These changes reach Ava's phone only with the next signed build, copied to Drive with `publish-apk-to-drive.ps1`.
+- **Signing.** The only build made for this pass was a debug-signed APK, which must not be published. Publishing needs Andrew's own private release keystore and the publisher script described in `SIGNING.md`. The repo is configured to use that release key and to fail a release build without it; this pass did not build or verify a release APK. Keep the offline backup of that keystore, because without it the installed app can't be updated.
+- **Plex token over unencrypted connections.** The Plex token can still cross the internet unencrypted over `http://*.plex.direct`, and ExoPlayer follows cross-protocol redirects with the token header (`player/PlaylistPlayer.kt`). Left unchanged pending Andrew's device testing. Fix: require HTTPS for plex.direct, prefer HTTPS connections, and disable cross-protocol redirects or strip the token on redirect.
+- **JDK path.** `gradle.properties` still sets a machine-specific Windows JDK path, which breaks builds on other machines unless overridden. Move it to the user-level Gradle properties. Also referred to in `publish-apk-to-drive.ps1`.
+- **Linux wrapper.** There is no committed `gradlew` script for macOS/Linux, only `gradlew.bat`; this pass built with the system Gradle.
+- **Phone checks.** Try the parent gate on Ava's phone (3-second hold, addition question, keyboard, screen rotation), confirm bedtime still auto-starts on schedule, and run one full night to confirm playback recovery and the Wi-Fi lock.
+- **Parent gate strength.** The gate is a hold plus a single-digit addition question, meant for a young child. A child who can do simple addition could get through it. There is no PIN option.
+- **Accessibility.** The settings gear no longer opens through a screen reader's normal activate action, because it only responds to holding it. A visually impaired parent would have trouble opening Settings.
+- **Wi-Fi lock.** Android gives Wi-Fi locks no timeout, so while a bedtime session is active the lock is still held for the whole night (as intended). The new watchdog only releases it if the session is no longer active. The lock uses `WIFI_MODE_FULL_HIGH_PERF`, which Android deprecates.
+- **Tests.** The recovery-counter reset, the parent gate and the Wi-Fi watchdog have no dedicated automated tests; the added test covers only the alarm permissions.
+- **Dependencies and lint.** AGP, Kotlin, Compose and Media3 are behind. Release lint is still disabled. Debug lint reports existing errors (a manifest entry that removes the ProfileInstallReceiver, and Media3 opt-in API warnings).
+- **Duplicated settings mapping.** `data/SettingsRepository.kt` still builds `BedtimeSettings` in more than one place, so a new setting added in only one place may not be saved.
+- **UI review items** from 2026-12-30: the Settings screen is one long file and could be grouped into sections; text contrast on the lightest themes at night should be checked.
+- **Git history.** Older commits of this public repo still contain the local Windows path that was removed from `README.md`. History was not rewritten.
+
 ## Repo layout
 
-`master` is the default branch and the single source of truth. `main` holds the same files as an earlier `master` commit (identical content, separate commit) and is kept until Andrew decides whether to remove it.
+`master` is the default branch and the single source of truth. The duplicate `main` branch no longer exists on the remote.
