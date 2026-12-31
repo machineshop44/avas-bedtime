@@ -73,3 +73,7 @@ Docs only: complete list of what is still open. No code changed.
 
 - Removed from GitHub on 2026-12-31: `fix/2026-12-31-followup`, `fix/2026-12-31-safe-pass` and `main`.
 - `master` is the default branch and is now the single source of truth.
+
+## New build needed (2026-12-31)
+
+- STILL NEEDS WORK — The 2026-12-31 safe-fix/second-pass changes are on the default branch only; nothing was installed or released. A new build/install (or update from the default branch, for non-packaged apps) is needed before these fixes take effect on Andrew's devices. Verify on-device after installing.
